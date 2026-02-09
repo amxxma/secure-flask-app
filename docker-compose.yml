@@ -1,0 +1,77 @@
+#version: '3.7'
+
+secrets:
+  postgres_user:
+    file: ./secrets/postgres_user.txt
+  postgres_password:
+    file: ./secrets/postgres_password.txt
+
+services:
+  nginx:
+    restart: always
+    build: ./nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./web/static:/static
+      - ./nginx/certs:/etc/nginx/certs:ro
+    #links:
+      #- web:web
+    depends_on:
+      - web
+    networks:
+      - frontend_net
+      
+  web:
+    restart: always
+    build: ./web
+    #links:
+      #- postgres:postgres
+    secrets:
+      - postgres_user
+      - postgres_password
+    environment:
+      DEBUG: False
+      POSTGRES_DB: db
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      POSTGRES_USER_FILE: /run/secrets/postgres_user
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    expose:
+      - "8000"
+    depends_on:
+      - postgres
+    command: >
+      sh -c "python3 ./create_db.py &&
+             gunicorn -w 2 -b :8000 app:app"
+    networks:
+      - frontend_net  # З'єднання з Nginx
+      - backend_net   # З'єднання з Базою
+      
+  postgres:
+    restart: always
+    image: postgres:15-alpine
+    volumes:
+      - db-data:/var/lib/postgresql
+    secrets:
+      - postgres_user
+      - postgres_password
+    environment:
+      POSTGRES_DB: db
+      POSTGRES_USER_FILE: /run/secrets/postgres_user
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+   # expose:
+      # - "5432"
+    networks:
+      - backend_net
+      
+networks:
+  frontend_net:
+    driver: bridge
+  backend_net:
+    driver: bridge
+    internal: true
+    
+volumes:
+  db-data:
